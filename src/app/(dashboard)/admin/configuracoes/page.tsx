@@ -29,6 +29,8 @@ export default async function AdminConfigPage() {
     supabase
       .from('additionals')
       .select('id, name, input_type, has_unit_basis, active')
+      // Excluídos (migration 0038) somem daqui; continuam só no histórico das cotações.
+      .is('deleted_at', null)
       .order('name'),
     supabase
       .from('additional_subtypes')

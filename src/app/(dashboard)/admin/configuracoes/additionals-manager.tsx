@@ -1,11 +1,12 @@
 'use client'
 
-import { useActionState, useEffect, useRef } from 'react'
+import { useActionState, useEffect, useRef, useState, useTransition } from 'react'
 import { useFormStatus } from 'react-dom'
 import {
   createAdditional,
   updateAdditional,
   toggleAdditional,
+  deleteAdditional,
   type ConfigActionState,
   type AdditionalInputType,
 } from './additionals-actions'
@@ -55,30 +56,70 @@ function CreateButton() {
   )
 }
 
+function DeleteAdditionalButton({ id, name }: { id: string; name: string }) {
+  const [state, setState] = useState<ConfigActionState>({})
+  const [pending, start] = useTransition()
+
+  function handleDelete() {
+    if (
+      !confirm(
+        `Excluir o adicional "${name}"? Ele some da configuração e do formulário de cotação. As cotações já feitas com ele continuam mostrando o adicional normalmente.`
+      )
+    )
+      return
+    const formData = new FormData()
+    formData.set('id', id)
+    start(async () => setState(await deleteAdditional(formData)))
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={handleDelete}
+        disabled={pending}
+        className="text-sm font-medium text-slate-500 hover:text-red-700 disabled:opacity-40"
+      >
+        {pending ? 'Excluindo…' : 'Excluir'}
+      </button>
+      {state.error && <span className="text-xs text-red-600">{state.error}</span>}
+    </>
+  )
+}
+
 function Card({ item }: { item: Additional }) {
   const [state, formAction] = useActionState<ConfigActionState, FormData>(updateAdditional, {})
   return (
     <div className="rounded-lg border border-slate-200 p-4">
-      <form action={formAction} className="flex flex-wrap items-center gap-2">
-        <input type="hidden" name="id" value={item.id} />
-        <Input name="name" defaultValue={item.name} className="h-9 w-64" aria-label="Nome" />
-        <Select
-          name="input_type"
-          defaultValue={item.input_type}
-          className="h-9 w-52"
-          aria-label="Comportamento"
-        >
-          <TypeOptions />
-        </Select>
-        <label className="flex items-center gap-1.5 text-xs text-slate-600">
-          <input type="checkbox" name="has_unit_basis" defaultChecked={item.has_unit_basis} />
-          Por veículo/container
-        </label>
-        <SaveButton />
+      {/* Desativar e Excluir ficam FORA do formulário do Salvar: um <form>
+          dentro de outro é ignorado pelo navegador, e o clique acabava
+          enviando o formulário de fora (só salvava, não desativava). */}
+      <div className="flex flex-wrap items-center gap-2">
+        <form action={formAction} className="flex flex-wrap items-center gap-2">
+          <input type="hidden" name="id" value={item.id} />
+          <Input name="name" defaultValue={item.name} className="h-9 w-64" aria-label="Nome" />
+          <Select
+            name="input_type"
+            defaultValue={item.input_type}
+            className="h-9 w-52"
+            aria-label="Comportamento"
+          >
+            <TypeOptions />
+          </Select>
+          <label
+            className="flex items-center gap-1.5 text-xs text-slate-600"
+            title="Marque quando o valor muda conforme a unidade — no formulário aparece a escolha entre por veículo ou por container."
+          >
+            <input type="checkbox" name="has_unit_basis" defaultChecked={item.has_unit_basis} />
+            Por veículo/container
+          </label>
+          <SaveButton />
+        </form>
         <StatusBadge active={item.active} />
         <ToggleActive id={item.id} active={item.active} action={toggleAdditional} />
-        {state.error && <span className="text-xs text-red-600">{state.error}</span>}
-      </form>
+        <DeleteAdditionalButton id={item.id} name={item.name} />
+      </div>
+      {state.error && <p className="mt-1 text-xs text-red-600">{state.error}</p>}
 
       <p className="mt-2 text-xs text-slate-400">{TYPE_HINT[item.input_type]}</p>
 
