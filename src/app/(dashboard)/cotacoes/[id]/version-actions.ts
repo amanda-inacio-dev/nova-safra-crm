@@ -164,7 +164,7 @@ export async function createNewVersion(quotationId: string): Promise<{ error?: s
       `id, code, version, parent_id, status, client_id, sender, recipient, segment, product,
        process_reference, validity, merchandise_value, vehicle_type, value_type, operation_type,
        operation_subtype, operation_detail, empty_container_port_id, insurance_rate,
-       suspended_taxes_rate, insurance_in_total, total_value`
+       suspended_taxes_rate, insurance_in_total, total_value, group_id, group_letter, group_left_at`
     )
     .eq('id', quotationId)
     .single()
@@ -203,6 +203,9 @@ export async function createNewVersion(quotationId: string): Promise<{ error?: s
     suspended_taxes_rate: prev.suspended_taxes_rate,
     insurance_in_total: prev.insurance_in_total,
     total_value: prev.total_value,
+    group_id: prev.group_id,
+    group_letter: prev.group_letter,
+    group_left_at: prev.group_left_at,
   }
 
   const insertPayload = buildNewVersionInsert({

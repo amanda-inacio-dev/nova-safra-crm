@@ -18,6 +18,10 @@ import { ForwardToOperationModal } from './forward-to-operation-modal'
 import { RequestFollowUpModal } from './request-followup-modal'
 import { OperationPanel } from './operation-panel'
 import { CteAttachments } from './cte-attachments'
+import { GroupPanel } from './group-panel'
+import type { GroupCtes } from './operation-panel'
+import type { GroupMember } from '@/lib/quotation/load-group'
+import { summarizeGroup } from '@/lib/quotation/group'
 import type { CteAttachment } from '../operation-actions'
 import {
   statusDisplayLabel,
@@ -54,6 +58,8 @@ export function RevisarPdfPanel({
   initialAlertDays,
   noResponseAlertSent,
   initialFollowUpMessage,
+  groupMembers,
+  groupCtes,
 }: {
   quotationId: string
   status: QuotationStatus
@@ -78,6 +84,10 @@ export function RevisarPdfPanel({
   noResponseAlertSent: boolean
   /** Texto padrão pré-carregado no modal de "Solicitar retorno" (issue #17). */
   initialFollowUpMessage: string
+  /** Clientes do conjunto (issue #18) — vazio quando a cotação tem um cliente só. */
+  groupMembers: GroupMember[]
+  /** CT-es de cada cliente do conjunto — só carregado para a Operação. */
+  groupCtes: GroupCtes[]
 }) {
   const [pdfUrl, setPdfUrl] = useState(initialPdfUrl)
   const [error, setError] = useState<string>()
@@ -112,7 +122,9 @@ export function RevisarPdfPanel({
   // Nova versão é sempre permitida (pedido da usuária): a anterior continua
   // intacta, então não há risco de perder nada ao criar.
   const canCreateNewVersion = true
-  const canForward = status === 'APROVADA'
+  const isGroup = groupMembers.length > 0
+  // Num conjunto, a aprovação vale para todos: só encaminha quando todos aprovaram.
+  const canForward = status === 'APROVADA' && (!isGroup || summarizeGroup(groupMembers).allApproved)
   const canRequestFollowUp = status === 'AGUARDANDO_CLIENTE'
   const latestComment =
     status === 'AGUARDANDO_CLIENTE'
@@ -181,6 +193,10 @@ export function RevisarPdfPanel({
 
   return (
     <div className="flex flex-col gap-4">
+      {isGroup && (
+        <GroupPanel currentId={quotationId} members={groupMembers} forOperation={isOperation} />
+      )}
+
       {isOperation ? (
         <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white p-4">
           <span className="text-sm text-slate-500">Status</span>
@@ -229,7 +245,7 @@ export function RevisarPdfPanel({
                 )}
                 {canForward && (
                   <Button onClick={() => setForwardOpen(true)} variant="secondary">
-                    Encaminhar para Operação
+                    {isGroup ? 'Encaminhar conjunto para Operação' : 'Encaminhar para Operação'}
                   </Button>
                 )}
                 {canCreateNewVersion && (
@@ -458,6 +474,7 @@ export function RevisarPdfPanel({
           cteUrl={cteUrl}
           ctes={ctes}
           isDtaDi={isDtaDi}
+          groupCtes={groupCtes}
         />
       )}
 

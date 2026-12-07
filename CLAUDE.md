@@ -67,7 +67,8 @@ quotations { id, code, version, parent_id, client_id, created_by, status,
              segment, product, vehicle_type, value_type,
              operation_type, operation_subtype, operation_detail,
              empty_container_port_id, sender, recipient,
-             total_value, pdf_url, client_token, created_at }
+             total_value, pdf_url, client_token, created_at,
+             group_id, group_letter, group_left_at }  -- conjunto de clientes (issue #18, migration 0037)
 quotation_legs { id, quotation_id, origin, destination, value, order }
 quotation_additionals { quotation_id, additional_id }
 quotation_certifications { quotation_id, certification_id }

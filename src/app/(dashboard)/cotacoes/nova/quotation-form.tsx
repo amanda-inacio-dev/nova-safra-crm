@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useImperativeHandle, useMemo, useState, useTransition, type Ref } from 'react'
 import { useRouter } from 'next/navigation'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
@@ -9,6 +9,7 @@ import { Select } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { FormMessage } from '@/components/ui/form-message'
 import { createQuotation, updateQuotation, type QuotationAdditionalInput } from '../actions'
+import { stateToInput } from './form-state'
 import { OperationFields, type OperationValue } from './operation-fields'
 import { LegsEditor, emptyLeg, type LegRow } from './legs-editor'
 import { AdditionalsSelector } from './additionals-selector'
@@ -29,11 +30,7 @@ import {
   normalizeName,
   CONTAINER_INSURANCE_NAME,
 } from '@/lib/quotation/estimate'
-import {
-  summarizeQuotationGrandTotal,
-  keyForSelection,
-  type LegChargeInput,
-} from '@/lib/quotation/summary'
+import { summarizeQuotationGrandTotal, type LegChargeInput } from '@/lib/quotation/summary'
 import type { Segment, VehicleType, ValueType } from '@/types'
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -69,6 +66,15 @@ export type QuotationInitial = {
   includeMap: Record<string, boolean>
 }
 
+/** O que o formulário de várias abas (issue #18) lê da aba aberta. */
+export type QuotationFormHandle = {
+  /** Estado atual, no formato de `initial` — para guardar a aba ou copiá-la para outro cliente. */
+  getState: () => QuotationInitial
+}
+
+/** Outro cliente do mesmo conjunto, oferecido em "aplicar também a" na edição. */
+export type SiblingOption = { id: string; code: string | null; clientName: string | null }
+
 /** Identifica uma seleção de adicional para guardar a ordem escolhida. */
 function selectionKey(s: QuotationAdditionalInput): string {
   return [s.additionalId ?? '', s.subtypeId ?? '', s.customName ?? ''].join('|')
@@ -86,6 +92,9 @@ export function QuotationForm({
   quotationId,
   initial,
   readOnly,
+  handleRef,
+  embedded = false,
+  siblings = [],
 }: {
   clients: ClientOption[]
   ports: PortOption[]
@@ -102,6 +111,12 @@ export function QuotationForm({
   initial?: QuotationInitial
   /** Cotação CONCLUIDA — o servidor já rejeita a gravação; aqui só desabilita o Salvar. */
   readOnly?: boolean
+  /** Acesso aos dados do formulário por quem o envolve (formulário de várias abas). */
+  handleRef?: Ref<QuotationFormHandle>
+  /** Dentro do formulário de várias abas: o cliente e o botão Salvar ficam do lado de fora. */
+  embedded?: boolean
+  /** Edição de um cliente de conjunto: os outros clientes que podem receber as mesmas alterações. */
+  siblings?: SiblingOption[]
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -247,46 +262,42 @@ export function QuotationForm({
     [legInputs, addSelections, additionals, includeMap]
   )
 
+  function currentState(): QuotationInitial {
+    return {
+      clientId,
+      sender,
+      recipient,
+      segment,
+      product,
+      processReference,
+      merchandiseValue,
+      validity,
+      operation,
+      vehicleType,
+      valueType,
+      legs,
+      portId,
+      additionals: addSelections,
+      certificationIds: certIds,
+      insuranceRate,
+      suspendedTaxesRate,
+      insuranceIncluded,
+      includeMap,
+    }
+  }
+
+  useImperativeHandle(handleRef, () => ({ getState: currentState }))
+
+  // Edição de um cliente de conjunto (issue #18): por padrão a alteração vale
+  // só para esta cotação; marcar outros clientes aplica a mesma coisa neles.
+  const [applyTo, setApplyTo] = useState<string[]>([])
+
   function submit() {
     setError(undefined)
     startTransition(async () => {
-      const input = {
-        clientId,
-        sender,
-        recipient,
-        segment,
-        product,
-        processReference,
-        validity,
-        vehicleType,
-        valueType,
-        operationType: operation.operationType,
-        operationSubtype: operation.subtype,
-        operationDetail: operation.detail,
-        emptyContainerPortId: portId,
-        legs: legs.map((l) => ({
-          origin: l.origin,
-          destination: l.destination,
-          freightValue: toNumber(l.freightValue),
-          freightIncluded: l.freightIncluded,
-          tollValue: toNumber(l.tollValue),
-          tollIncluded: l.tollIncluded,
-          icmsRate: toNumber(l.icmsRate),
-          legGroup: l.legGroup || null,
-          additionals: l.additionals,
-        })),
-        additionals: addSelections.map((sel) => ({
-          ...sel,
-          includeInTotal: included(keyForSelection(sel)),
-        })),
-        certificationIds: certIds,
-        merchandiseValue: toNumber(merchandiseValue),
-        insuranceRate: toNumber(insuranceRate),
-        suspendedTaxesRate: effectiveSuspendedRate,
-        insuranceInTotal: insuranceIncluded,
-      }
+      const input = stateToInput(currentState())
       const res = quotationId
-        ? await updateQuotation(quotationId, input)
+        ? await updateQuotation(quotationId, input, applyTo)
         : await createQuotation(input)
       if (res?.error) setError(res.error)
     })
@@ -296,17 +307,20 @@ export function QuotationForm({
     <div className="flex max-w-4xl flex-col gap-5">
       <Section title="Identificação">
         <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <Label htmlFor="client">Cliente *</Label>
-            <Select id="client" value={clientId} onChange={(e) => setClientId(e.target.value)}>
-              <option value="">Selecione…</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
-          </div>
+          {/* Nas abas de vários clientes, o cliente é escolhido fora do formulário. */}
+          {!embedded && (
+            <div>
+              <Label htmlFor="client">Cliente *</Label>
+              <Select id="client" value={clientId} onChange={(e) => setClientId(e.target.value)}>
+                <option value="">Selecione…</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
           <div>
             <Label htmlFor="segment">Segmento *</Label>
             <Select
@@ -640,20 +654,51 @@ export function QuotationForm({
         </div>
       </Section>
 
-      <div className="flex items-center justify-end gap-3 rounded-lg border border-slate-200 bg-white p-5">
-        <button
-          type="button"
-          onClick={() => router.push('/cotacoes')}
-          className="rounded-md px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
-        >
-          Cancelar
-        </button>
-        <Button onClick={submit} disabled={pending || readOnly}>
-          {pending ? 'Salvando…' : quotationId ? 'Salvar alterações' : 'Salvar rascunho'}
-        </Button>
-      </div>
+      {siblings.length > 0 && !readOnly && (
+        <Section title="Outros clientes desta cotação">
+          <p className="mb-3 text-sm text-slate-500">
+            Por padrão, as alterações valem só para este cliente. Marque os clientes que devem
+            receber as mesmas alterações (cada um continua com o próprio cliente, PDF e link).
+          </p>
+          <div className="flex flex-col gap-2">
+            {siblings.map((s) => (
+              <label key={s.id} className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={applyTo.includes(s.id)}
+                  onChange={() =>
+                    setApplyTo((prev) =>
+                      prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
+                    )
+                  }
+                  className="accent-brand-700 h-4 w-4"
+                />
+                {s.clientName ?? 'Cliente'}
+                <span className="text-slate-400">{s.code}</span>
+              </label>
+            ))}
+          </div>
+        </Section>
+      )}
 
-      {error && <FormMessage type="error">{error}</FormMessage>}
+      {!embedded && (
+        <>
+          <div className="flex items-center justify-end gap-3 rounded-lg border border-slate-200 bg-white p-5">
+            <button
+              type="button"
+              onClick={() => router.push('/cotacoes')}
+              className="rounded-md px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+            >
+              Cancelar
+            </button>
+            <Button onClick={submit} disabled={pending || readOnly}>
+              {pending ? 'Salvando…' : quotationId ? 'Salvar alterações' : 'Salvar rascunho'}
+            </Button>
+          </div>
+
+          {error && <FormMessage type="error">{error}</FormMessage>}
+        </>
+      )}
     </div>
   )
 }

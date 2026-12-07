@@ -7,7 +7,55 @@ import { Textarea } from '@/components/ui/textarea'
 import { FormMessage } from '@/components/ui/form-message'
 import { requestRevision, closeQuotation, type CteAttachment } from '../operation-actions'
 import { CteAttachments } from './cte-attachments'
+import type { GroupMember } from '@/lib/quotation/load-group'
 import type { QuotationStatus } from '@/types'
+
+/** CT-es de um cliente do conjunto (issue #18). */
+export type GroupCtes = { member: GroupMember; ctes: CteAttachment[] }
+
+/** CT-es da cotação — num conjunto, um bloco por cliente, todos na mesma tela. */
+function CteBlocks({
+  quotationId,
+  ctes,
+  groupCtes,
+  canEdit,
+  isDtaDi,
+}: {
+  quotationId: string
+  ctes: CteAttachment[]
+  groupCtes: GroupCtes[]
+  canEdit: boolean
+  isDtaDi: boolean
+}) {
+  if (groupCtes.length === 0) {
+    return (
+      <CteAttachments
+        quotationId={quotationId}
+        initial={ctes}
+        canEdit={canEdit}
+        isDtaDi={isDtaDi}
+      />
+    )
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {groupCtes.map(({ member, ctes: memberCtes }) => (
+        <div key={member.id} className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-slate-700">
+            Cliente {member.group_letter} · {member.clientName ?? 'Cliente'}{' '}
+            <span className="text-xs font-normal text-slate-400">{member.code}</span>
+          </span>
+          <CteAttachments
+            quotationId={member.id}
+            initial={memberCtes}
+            canEdit={canEdit}
+            isDtaDi={isDtaDi}
+          />
+        </div>
+      ))}
+    </div>
+  )
+}
 
 /** Ações da Operação: solicitar revisão ou encerrar com CT-e — só faz sentido
  *  enquanto a cotação está ENCAMINHADA; depois de CONCLUIDA vira só leitura. */
@@ -17,13 +65,17 @@ export function OperationPanel({
   cteUrl,
   ctes,
   isDtaDi,
+  groupCtes,
 }: {
   quotationId: string
   status: QuotationStatus
   cteUrl: string | null
   ctes: CteAttachment[]
   isDtaDi: boolean
+  /** Conjunto de clientes: CT-es de cada um (vazio quando é um cliente só). */
+  groupCtes: GroupCtes[]
 }) {
+  const isGroup = groupCtes.length > 0
   const router = useRouter()
   const [revisionText, setRevisionText] = useState('')
   const [closeObservation, setCloseObservation] = useState('')
@@ -48,9 +100,10 @@ export function OperationPanel({
           )}
         </div>
         {/* Depois de encerrada, os anexos ficam só para consulta. */}
-        <CteAttachments
+        <CteBlocks
           quotationId={quotationId}
-          initial={ctes}
+          ctes={ctes}
+          groupCtes={groupCtes}
           canEdit={false}
           isDtaDi={isDtaDi}
         />
@@ -115,12 +168,22 @@ export function OperationPanel({
         </div>
       </div>
 
-      <CteAttachments quotationId={quotationId} initial={ctes} canEdit isDtaDi={isDtaDi} />
+      <CteBlocks
+        quotationId={quotationId}
+        ctes={ctes}
+        groupCtes={groupCtes}
+        canEdit
+        isDtaDi={isDtaDi}
+      />
 
       <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-4">
-        <span className="text-sm font-medium text-slate-700">Encerrar processo</span>
+        <span className="text-sm font-medium text-slate-700">
+          {isGroup ? 'Encerrar o conjunto' : 'Encerrar processo'}
+        </span>
         <p className="text-xs text-slate-400">
-          Anexe os CT-es no bloco acima — é preciso pelo menos um para encerrar.
+          {isGroup
+            ? 'Anexe o CT-e de cada cliente acima — o conjunto é encerrado de uma vez, para todos.'
+            : 'Anexe os CT-es no bloco acima — é preciso pelo menos um para encerrar.'}
         </p>
         <Textarea
           rows={2}
@@ -130,7 +193,7 @@ export function OperationPanel({
         />
         <div>
           <Button onClick={handleClose} disabled={closing}>
-            {closing ? 'Encerrando…' : 'Encerrar processo'}
+            {closing ? 'Encerrando…' : isGroup ? 'Encerrar conjunto' : 'Encerrar processo'}
           </Button>
         </div>
       </div>

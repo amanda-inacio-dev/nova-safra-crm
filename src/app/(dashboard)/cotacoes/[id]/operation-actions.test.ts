@@ -16,7 +16,7 @@ function fakeSupabase(rows: () => Record<string, unknown>) {
     from(table: string) {
       const result = () => ({ data: rows()[table] ?? null, error: null })
       const builder: Record<string, unknown> = {}
-      for (const method of ['select', 'eq', 'order', 'insert']) {
+      for (const method of ['select', 'eq', 'in', 'order', 'insert']) {
         builder[method] = () => builder
       }
       builder.update = (values: unknown) => {
@@ -43,12 +43,24 @@ vi.mock('@/lib/notifications/create-notification', () => ({
 vi.mock('@/lib/email/send-notification-email', () => ({
   sendNotificationEmail: (...args: unknown[]) => sendNotificationEmail(...args),
 }))
+const singleQuotation = () => ({
+  quotations: {
+    id: 'q-1',
+    code: 'NS_IMP_0001',
+    created_by: 'com-1',
+    status: 'ENCAMINHADA',
+    group_id: null,
+  },
+  quotation_ctes: [{ quotation_id: 'q-1', file_url: 'https://exemplo/cte.pdf' }],
+})
+let serverRows: Record<string, unknown> = singleQuotation()
+let groupMembers: unknown[] = []
+
 vi.mock('@/lib/supabase/server', () => ({
-  createClient: async () =>
-    fakeSupabase(() => ({
-      quotations: { id: 'q-1', code: 'NS_IMP_0001', created_by: 'com-1', status: 'ENCAMINHADA' },
-      quotation_ctes: [{ file_url: 'https://exemplo/cte.pdf' }],
-    })),
+  createClient: async () => fakeSupabase(() => serverRows),
+}))
+vi.mock('@/lib/quotation/load-group', () => ({
+  loadGroupMembers: async () => groupMembers,
 }))
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () =>
@@ -66,6 +78,8 @@ describe('closeQuotation — aviso ao Comercial', () => {
 
   beforeEach(() => {
     quotationUpdates.length = 0
+    serverRows = singleQuotation()
+    groupMembers = []
     creator = { name: 'Comercial', email: 'comercial@exemplo.com', active: true }
     notifyUser.mockReset().mockResolvedValue(undefined)
     sendNotificationEmail.mockReset().mockResolvedValue({})
@@ -123,5 +137,58 @@ describe('closeQuotation — aviso ao Comercial', () => {
     expect(result).toEqual({})
     expect(sendNotificationEmail).not.toHaveBeenCalled()
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('[closeQuotation]'))
+  })
+})
+
+// Issue #18: a Operação recebe o conjunto de clientes junto e só encerra
+// quando cada cliente tiver o seu CT-e.
+describe('closeQuotation — conjunto de clientes', () => {
+  const member = (id: string, letter: string) => ({
+    id,
+    code: `NS_IMP_0001-${letter}`,
+    status: 'ENCAMINHADA',
+    group_letter: letter,
+    clientName: `Cliente ${letter}`,
+  })
+
+  beforeEach(() => {
+    quotationUpdates.length = 0
+    creator = { name: 'Comercial', email: 'comercial@exemplo.com', active: true }
+    notifyUser.mockReset().mockResolvedValue(undefined)
+    sendNotificationEmail.mockReset().mockResolvedValue({})
+    groupMembers = [member('q-a', 'A'), member('q-b', 'B')]
+    serverRows = {
+      quotations: {
+        id: 'q-a',
+        code: 'NS_IMP_0001-A',
+        created_by: 'com-1',
+        status: 'ENCAMINHADA',
+        group_id: 'g-1',
+      },
+      quotation_ctes: [{ quotation_id: 'q-a', file_url: 'https://exemplo/cte-a.pdf' }],
+    }
+  })
+
+  it('não encerra nada enquanto algum cliente estiver sem CT-e', async () => {
+    const result = await closeQuotation('q-a', new FormData())
+
+    expect(result.error).toBe('Anexe o CT-e de: B (Cliente B).')
+    expect(quotationUpdates).toEqual([])
+  })
+
+  it('encerra todos os clientes juntos, cada um com o seu CT-e', async () => {
+    serverRows.quotation_ctes = [
+      { quotation_id: 'q-a', file_url: 'https://exemplo/cte-a.pdf' },
+      { quotation_id: 'q-b', file_url: 'https://exemplo/cte-b.pdf' },
+    ]
+
+    const result = await closeQuotation('q-a', new FormData())
+
+    expect(result).toEqual({})
+    expect(quotationUpdates).toEqual([
+      { status: 'CONCLUIDA', cte_url: 'https://exemplo/cte-a.pdf' },
+      { status: 'CONCLUIDA', cte_url: 'https://exemplo/cte-b.pdf' },
+    ])
+    expect(sendNotificationEmail).toHaveBeenCalledTimes(2)
   })
 })

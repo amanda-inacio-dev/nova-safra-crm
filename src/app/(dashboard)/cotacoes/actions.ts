@@ -1,11 +1,18 @@
 'use server'
 
+import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireRole } from '@/lib/auth/require-role'
 import { createClient } from '@/lib/supabase/server'
 import { formatQuotationCode } from '@/lib/quotation/code'
 import { validateOperation } from '@/lib/quotation/operation'
+import {
+  activeGroupId,
+  groupLetter,
+  groupMemberCode,
+  validateGroupClients,
+} from '@/lib/quotation/group'
 import {
   calculateInsurance,
   suspendedTaxesAmount,
@@ -260,140 +267,166 @@ async function saveChildren(
   return null
 }
 
+/** Colunas "de negócio" da cotação, comuns a criar e editar. */
+function quotationColumns(input: QuotationInput, prepared: Prepared) {
+  return {
+    client_id: input.clientId,
+    segment: input.segment,
+    product: input.product || null,
+    process_reference: input.processReference?.trim() || null,
+    vehicle_type: input.vehicleType,
+    value_type: input.valueType,
+    operation_type: input.operationType,
+    operation_subtype: input.operationSubtype,
+    operation_detail: input.operationDetail || null,
+    empty_container_port_id: input.emptyContainerPortId || null,
+    sender: input.sender || null,
+    recipient: input.recipient || null,
+    validity: input.validity?.trim() || null,
+    merchandise_value: prepared.merchandiseValue || null,
+    insurance_rate: prepared.insuranceRate || null,
+    suspended_taxes_rate: prepared.suspendedTaxesRate || null,
+    suspended_taxes: prepared.suspendedTaxesValue || null,
+    insurance_value: prepared.insuranceValue || null,
+    icms_rate: null,
+    icms_value: prepared.icmsValueSum || null,
+    insurance_in_total: input.insuranceInTotal,
+    total_value: prepared.totalValue,
+  }
+}
+
+/** Próximo código da sequência (NS_IMP_XXXX / NS_EXP_XXXX) — número atômico no banco. */
+async function nextQuotationCode(
+  supabase: Supabase,
+  operationType: OperationType
+): Promise<string | null> {
+  const { data: seq, error } = await supabase.rpc('next_quotation_number', {
+    op_type: operationType,
+  })
+  if (error || typeof seq !== 'number') return null
+  return formatQuotationCode(operationType, seq)
+}
+
+/** Insere a cotação e os filhos dela. Devolve o id criado ou o erro. */
+async function insertQuotation(
+  supabase: Supabase,
+  input: QuotationInput,
+  prepared: Prepared,
+  extra: { code: string; createdBy: string; groupId?: string; groupLetter?: string }
+): Promise<{ id: string } | { error: string }> {
+  const { data: quotation, error: qError } = await supabase
+    .from('quotations')
+    .insert({
+      ...quotationColumns(input, prepared),
+      code: extra.code,
+      created_by: extra.createdBy,
+      status: 'RASCUNHO',
+      freight_in_total: true,
+      group_id: extra.groupId ?? null,
+      group_letter: extra.groupLetter ?? null,
+    })
+    .select('id')
+    .single()
+  if (qError || !quotation) return { error: 'Não foi possível salvar a cotação.' }
+
+  const childError = await saveChildren(
+    supabase,
+    quotation.id,
+    prepared.legs,
+    input.additionals,
+    input.certificationIds
+  )
+  if (childError) return { error: childError }
+  return { id: quotation.id }
+}
+
 export async function createQuotation(input: QuotationInput): Promise<{ error?: string }> {
   const profile = await requireRole(['ADMIN', 'COMMERCIAL'])
   const supabase = await createClient()
 
   const prepared = await prepareQuotation(supabase, input)
   if ('error' in prepared) return { error: prepared.error }
-  const {
-    legs,
-    merchandiseValue,
-    insuranceRate,
-    suspendedTaxesRate,
-    suspendedTaxesValue,
-    insuranceValue,
-    totalValue,
-    icmsValueSum,
-  } = prepared
 
-  // Número sequencial atômico + código
-  const { data: seq, error: seqError } = await supabase.rpc('next_quotation_number', {
-    op_type: input.operationType,
-  })
-  if (seqError || typeof seq !== 'number') {
-    return { error: 'Não foi possível gerar o código da cotação.' }
-  }
-  const code = formatQuotationCode(input.operationType as OperationType, seq)
+  const code = await nextQuotationCode(supabase, input.operationType as OperationType)
+  if (!code) return { error: 'Não foi possível gerar o código da cotação.' }
 
-  const { data: quotation, error: qError } = await supabase
-    .from('quotations')
-    .insert({
-      code,
-      client_id: input.clientId,
-      created_by: profile.id,
-      status: 'RASCUNHO',
-      segment: input.segment,
-      product: input.product || null,
-      process_reference: input.processReference?.trim() || null,
-      vehicle_type: input.vehicleType,
-      value_type: input.valueType,
-      operation_type: input.operationType,
-      operation_subtype: input.operationSubtype,
-      operation_detail: input.operationDetail || null,
-      empty_container_port_id: input.emptyContainerPortId || null,
-      sender: input.sender || null,
-      recipient: input.recipient || null,
-      validity: input.validity?.trim() || null,
-      merchandise_value: merchandiseValue || null,
-      insurance_rate: insuranceRate || null,
-      suspended_taxes_rate: suspendedTaxesRate || null,
-      suspended_taxes: suspendedTaxesValue || null,
-      insurance_value: insuranceValue || null,
-      icms_rate: null,
-      icms_value: icmsValueSum || null,
-      freight_in_total: true,
-      insurance_in_total: input.insuranceInTotal,
-      total_value: totalValue,
-    })
-    .select('id')
-    .single()
-
-  if (qError || !quotation) {
-    return { error: 'Não foi possível salvar a cotação.' }
-  }
-
-  const childError = await saveChildren(
-    supabase,
-    quotation.id,
-    legs,
-    input.additionals,
-    input.certificationIds
-  )
-  if (childError) return { error: childError }
+  const result = await insertQuotation(supabase, input, prepared, { code, createdBy: profile.id })
+  if ('error' in result) return { error: result.error }
 
   revalidatePath('/cotacoes')
   redirect('/cotacoes')
 }
 
-export async function updateQuotation(
-  quotationId: string,
-  input: QuotationInput
-): Promise<{ error?: string }> {
-  await requireRole(['ADMIN', 'COMMERCIAL'])
-  const supabase = await createClient()
+/**
+ * Cria uma cotação com vários clientes (issue #18): uma cotação completa por
+ * cliente, todas com o mesmo número e uma letra cada (NS_IMP_0023-A, -B...).
+ * Os dados de cada uma podem ser iguais ou não — quem decide é o formulário.
+ */
+export async function createQuotationGroup(inputs: QuotationInput[]): Promise<{ error?: string }> {
+  const profile = await requireRole(['ADMIN', 'COMMERCIAL'])
 
-  const { data: existing } = await supabase
-    .from('quotations')
-    .select('status')
-    .eq('id', quotationId)
-    .single()
-  if (existing?.status === 'CONCLUIDA') {
-    return { error: 'Esta cotação está concluída e não pode mais ser editada.' }
+  const clientError = validateGroupClients(inputs.map((i) => i.clientId))
+  if (clientError) return { error: clientError }
+  // Um cliente só não é conjunto: vira uma cotação comum, sem letra.
+  if (inputs.length === 1) return createQuotation(inputs[0])
+  // O número (NS_IMP_/NS_EXP_) é um só para o conjunto, então o tipo também.
+  if (new Set(inputs.map((i) => i.operationType)).size > 1) {
+    return {
+      error:
+        'Todos os clientes da cotação precisam ter o mesmo tipo de operação (importação ou exportação), porque compartilham o número.',
+    }
   }
 
-  const prepared = await prepareQuotation(supabase, input)
-  if ('error' in prepared) return { error: prepared.error }
-  const {
-    legs,
-    merchandiseValue,
-    insuranceRate,
-    suspendedTaxesRate,
-    suspendedTaxesValue,
-    insuranceValue,
-    totalValue,
-    icmsValueSum,
-  } = prepared
+  const supabase = await createClient()
 
+  // Valida todos antes de gravar qualquer um — um erro no cliente B não pode
+  // deixar o cliente A salvo sozinho.
+  const preparedList: Prepared[] = []
+  for (const [index, input] of inputs.entries()) {
+    const prepared = await prepareQuotation(supabase, input)
+    if ('error' in prepared) return { error: `Cliente ${groupLetter(index)}: ${prepared.error}` }
+    preparedList.push(prepared)
+  }
+
+  // O número é um só para o conjunto; o tipo de operação vem do 1º cliente.
+  const baseCode = await nextQuotationCode(supabase, inputs[0].operationType as OperationType)
+  if (!baseCode) return { error: 'Não foi possível gerar o código da cotação.' }
+
+  const groupId = randomUUID()
+  const createdIds: string[] = []
+  for (const [index, input] of inputs.entries()) {
+    const letter = groupLetter(index)
+    const result = await insertQuotation(supabase, input, preparedList[index], {
+      code: groupMemberCode(baseCode, letter),
+      createdBy: profile.id,
+      groupId,
+      groupLetter: letter,
+    })
+    if ('error' in result) {
+      // Sem transação no PostgREST: desfaz o que já entrou para não deixar um
+      // conjunto pela metade (trechos/adicionais caem junto, em cascata).
+      if (createdIds.length > 0) await supabase.from('quotations').delete().in('id', createdIds)
+      return { error: `Cliente ${letter}: ${result.error}` }
+    }
+    createdIds.push(result.id)
+  }
+
+  revalidatePath('/cotacoes')
+  redirect('/cotacoes')
+}
+
+/** Grava as alterações numa cotação existente (dados + trechos/adicionais/certificações). */
+async function applyUpdate(
+  supabase: Supabase,
+  quotationId: string,
+  input: QuotationInput,
+  prepared: Prepared
+): Promise<string | null> {
   const { error: qError } = await supabase
     .from('quotations')
-    .update({
-      client_id: input.clientId,
-      segment: input.segment,
-      product: input.product || null,
-      process_reference: input.processReference?.trim() || null,
-      vehicle_type: input.vehicleType,
-      value_type: input.valueType,
-      operation_type: input.operationType,
-      operation_subtype: input.operationSubtype,
-      operation_detail: input.operationDetail || null,
-      empty_container_port_id: input.emptyContainerPortId || null,
-      sender: input.sender || null,
-      recipient: input.recipient || null,
-      validity: input.validity?.trim() || null,
-      merchandise_value: merchandiseValue || null,
-      insurance_rate: insuranceRate || null,
-      suspended_taxes_rate: suspendedTaxesRate || null,
-      suspended_taxes: suspendedTaxesValue || null,
-      insurance_value: insuranceValue || null,
-      icms_rate: null,
-      icms_value: icmsValueSum || null,
-      insurance_in_total: input.insuranceInTotal,
-      total_value: totalValue,
-    })
+    .update(quotationColumns(input, prepared))
     .eq('id', quotationId)
-
-  if (qError) return { error: 'Não foi possível salvar as alterações.' }
+  if (qError) return 'Não foi possível salvar as alterações.'
 
   // Substitui trechos/adicionais/certificações (mais simples e confiável que calcular um diff).
   // quotation_leg_additionals é apagado em cascata junto com quotation_legs.
@@ -401,14 +434,72 @@ export async function updateQuotation(
   await supabase.from('quotation_additionals').delete().eq('quotation_id', quotationId)
   await supabase.from('quotation_certifications').delete().eq('quotation_id', quotationId)
 
-  const childError = await saveChildren(
+  return saveChildren(
     supabase,
     quotationId,
-    legs,
+    prepared.legs,
     input.additionals,
     input.certificationIds
   )
-  if (childError) return { error: childError }
+}
+
+export async function updateQuotation(
+  quotationId: string,
+  input: QuotationInput,
+  /** Outros clientes do mesmo conjunto que recebem as mesmas alterações —
+   *  cada um mantém o próprio cliente (issue #18). */
+  alsoApplyTo: string[] = []
+): Promise<{ error?: string }> {
+  await requireRole(['ADMIN', 'COMMERCIAL'])
+  const supabase = await createClient()
+
+  const { data: existing } = await supabase
+    .from('quotations')
+    .select('status, group_id, group_left_at')
+    .eq('id', quotationId)
+    .single()
+  if (existing?.status === 'CONCLUIDA') {
+    return { error: 'Esta cotação está concluída e não pode mais ser editada.' }
+  }
+
+  // Confere os outros clientes ANTES de gravar qualquer coisa: precisam ser do
+  // mesmo conjunto e ainda editáveis.
+  type Sibling = { id: string; code: string | null; status: string; client_id: string }
+  let siblings: Sibling[] = []
+  const targets = [...new Set(alsoApplyTo)].filter((id) => id !== quotationId)
+  if (targets.length > 0) {
+    const groupId = existing ? activeGroupId(existing) : null
+    if (!groupId) return { error: 'Esta cotação não faz parte de um conjunto.' }
+    const { data } = await supabase
+      .from('quotations')
+      .select('id, code, status, client_id')
+      .in('id', targets)
+      .eq('group_id', groupId)
+      .is('group_left_at', null)
+    siblings = (data ?? []) as Sibling[]
+    if (siblings.length !== targets.length) {
+      return { error: 'Algum dos outros clientes não faz mais parte deste conjunto.' }
+    }
+    const closed = siblings.find((s) => s.status === 'CONCLUIDA')
+    if (closed) return { error: `A cotação ${closed.code ?? ''} está concluída e não pode mudar.` }
+  }
+
+  const prepared = await prepareQuotation(supabase, input)
+  if ('error' in prepared) return { error: prepared.error }
+
+  const error = await applyUpdate(supabase, quotationId, input, prepared)
+  if (error) return { error }
+
+  // O cálculo não depende do cliente, então o `prepared` serve para todos.
+  for (const sibling of siblings) {
+    const siblingError = await applyUpdate(
+      supabase,
+      sibling.id,
+      { ...input, clientId: sibling.client_id },
+      prepared
+    )
+    if (siblingError) return { error: `${sibling.code ?? 'Outro cliente'}: ${siblingError}` }
+  }
 
   revalidatePath('/cotacoes')
   redirect('/cotacoes')

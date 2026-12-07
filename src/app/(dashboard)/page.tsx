@@ -12,6 +12,7 @@ import {
   type MetricsRow,
 } from '@/lib/dashboard/metrics'
 import { collapseVersions } from '@/lib/quotation/version'
+import { collapseGroups } from '@/lib/quotation/group'
 
 /** "1 enviada" / "6 enviadas" — as legendas dos cards mostram a conta crua. */
 function plural(count: number, singular: string, plural: string): string {
@@ -39,14 +40,24 @@ export default async function DashboardHome({
   const supabase = await createClient()
   const { data } = await supabase
     .from('quotations')
-    .select('id, status, created_at, parent_id, version')
+    .select('id, status, created_at, parent_id, version, group_id, group_left_at')
     .gte('created_at', period.from.toISOString())
     .lte('created_at', period.to.toISOString())
 
   // Uma cotação com várias versões conta UMA vez: vale o status da versão mais
   // recente, na data em que a cotação foi gerada (a da 1ª versão).
-  const rows: MetricsRow[] = collapseVersions(
-    (data ?? []) as (MetricsRow & { id: string; parent_id: string | null; version: number })[]
+  // E uma cotação com vários clientes (issue #18) também conta UMA vez: é a
+  // mesma operação, com mais de um tomador de serviço.
+  const rows: MetricsRow[] = collapseGroups(
+    collapseVersions(
+      (data ?? []) as (MetricsRow & {
+        id: string
+        parent_id: string | null
+        version: number
+        group_id: string | null
+        group_left_at: string | null
+      })[]
+    )
   )
   const metrics = summarizeQuotations(rows)
   const buckets = monthlyCounts(rows, period.from, period.to)

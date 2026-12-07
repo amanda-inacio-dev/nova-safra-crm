@@ -1,6 +1,6 @@
 import { requireRole } from '@/lib/auth/require-role'
 import { createClient } from '@/lib/supabase/server'
-import { QuotationForm } from './quotation-form'
+import { MultiClientQuotationForm } from './multi-client-form'
 import type { ClientOption, PortOption, CertOption, AdditionalOption, NameOption } from './types'
 
 type SubtypeRow = { id: string; additional_id: string; name: string }
@@ -61,7 +61,7 @@ export default async function NewQuotationPage() {
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold text-slate-900">Nova cotação</h1>
-      <QuotationForm
+      <MultiClientQuotationForm
         clients={(clients.data ?? []) as ClientOption[]}
         ports={(ports.data ?? []) as PortOption[]}
         additionals={additionalOptions}

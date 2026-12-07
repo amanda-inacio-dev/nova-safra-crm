@@ -152,6 +152,9 @@ describe('buildNewVersionInsert', () => {
     suspended_taxes_rate: 0,
     insurance_in_total: true,
     total_value: 7413.64,
+    group_id: 'group-1',
+    group_letter: 'B',
+    group_left_at: null,
   }
 
   it('herda todos os campos de negócio sem alterar', () => {
@@ -166,6 +169,8 @@ describe('buildNewVersionInsert', () => {
     expect(result.sender).toBe(inherited.sender)
     expect(result.total_value).toBe(inherited.total_value)
     expect(result.insurance_in_total).toBe(inherited.insurance_in_total)
+    expect(result.group_id).toBe(inherited.group_id)
+    expect(result.group_letter).toBe(inherited.group_letter)
   })
 
   it('isola status/PDF/token — sempre reinicia, nunca herda', () => {

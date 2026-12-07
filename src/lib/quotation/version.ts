@@ -90,6 +90,12 @@ export type InheritableQuotationFields = {
   suspended_taxes_rate: number | null
   insurance_in_total: boolean
   total_value: number
+  /** Conjunto de clientes (issue #18): a nova versão continua no mesmo
+   *  conjunto, com a mesma letra — NS_IMP_0023-B vira NS_IMP_0023-B-v2. */
+  group_id: string | null
+  group_letter: string | null
+  /** Cliente que já saiu do conjunto continua fora na nova versão. */
+  group_left_at: string | null
 }
 
 export type NewVersionQuotationInsert = InheritableQuotationFields & {

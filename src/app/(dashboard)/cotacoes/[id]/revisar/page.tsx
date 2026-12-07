@@ -5,6 +5,9 @@ import { RevisarPdfPanel, type QuotationEvent, type VersionSummary } from './rev
 import { getOperationUsers, type CteAttachment } from '../operation-actions'
 import { clientEmailOptions, type ClientEmailOption } from '@/lib/quotation/client-emails'
 import { getEmailTemplate } from '@/lib/email-templates/get-template'
+import { loadGroupMembers } from '@/lib/quotation/load-group'
+import { activeGroupId } from '@/lib/quotation/group'
+import type { GroupCtes } from './operation-panel'
 import type { QuotationStatus } from '@/types'
 
 /**
@@ -27,7 +30,7 @@ export default async function RevisarQuotationPage({
     supabase
       .from('quotations')
       .select(
-        'id, code, status, pdf_url, version, parent_id, cte_url, client_id, operation_type, operation_subtype, client_response_alert_enabled, client_response_alert_days, client_response_alert_sent_at, client:clients(name, contact_name, email)'
+        'id, code, status, pdf_url, version, parent_id, group_id, group_left_at, cte_url, client_id, operation_type, operation_subtype, client_response_alert_enabled, client_response_alert_days, client_response_alert_sent_at, client:clients(name, contact_name, email)'
       )
       .eq('id', id)
       .single(),
@@ -62,6 +65,27 @@ export default async function RevisarQuotationPage({
     .order('created_at')
   const ctes = (ctesData ?? []) as CteAttachment[]
   const isDtaDi = data.operation_type === 'IMPORTACAO' && data.operation_subtype === 'DTA_DI'
+
+  // Conjunto de clientes (issue #18). A Operação anexa o CT-e de cada cliente
+  // nesta mesma tela, então ela recebe os anexos de todos os membros.
+  const groupId = activeGroupId(data)
+  const groupMembers = groupId ? await loadGroupMembers(supabase, groupId) : []
+  let groupCtes: GroupCtes[] = []
+  if (profile.role === 'OPERATION' && groupMembers.length > 0) {
+    const { data: allCtes } = await supabase
+      .from('quotation_ctes')
+      .select('id, quotation_id, file_url, file_name, leg_group, created_at')
+      .in(
+        'quotation_id',
+        groupMembers.map((m) => m.id)
+      )
+      .order('created_at')
+    const rows = (allCtes ?? []) as (CteAttachment & { quotation_id: string })[]
+    groupCtes = groupMembers.map((member) => ({
+      member,
+      ctes: rows.filter((c) => c.quotation_id === member.id),
+    }))
+  }
 
   // Destinatários possíveis: contato principal + adicionais (migration 0028).
   // A Operação não envia cotação ao cliente, então nem carrega essa lista.
@@ -114,6 +138,8 @@ export default async function RevisarQuotationPage({
         initialAlertDays={data.client_response_alert_days ?? null}
         noResponseAlertSent={Boolean(data.client_response_alert_sent_at)}
         initialFollowUpMessage={followUpTemplate?.body ?? ''}
+        groupMembers={groupMembers}
+        groupCtes={groupCtes}
       />
     </div>
   )

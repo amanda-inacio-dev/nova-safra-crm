@@ -2,7 +2,10 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { requireRole } from '@/lib/auth/require-role'
 import { createClient } from '@/lib/supabase/server'
-import { QuotationForm, type QuotationInitial } from '../../nova/quotation-form'
+import { QuotationForm, type QuotationInitial, type SiblingOption } from '../../nova/quotation-form'
+import { loadGroupMembers } from '@/lib/quotation/load-group'
+import { GroupPanel } from '../revisar/group-panel'
+import { activeGroupId } from '@/lib/quotation/group'
 import { emptyLeg, type LegRow, type LegGroup } from '../../nova/leg-types'
 import { DeleteQuotationButton } from './delete-button'
 import type {
@@ -22,6 +25,8 @@ type QuotationRow = {
   id: string
   code: string | null
   status: QuotationStatus
+  group_id: string | null
+  group_left_at: string | null
   client_id: string
   sender: string | null
   recipient: string | null
@@ -97,7 +102,7 @@ export default async function EditQuotationPage({ params }: { params: Promise<{ 
     supabase
       .from('quotations')
       .select(
-        'id, code, status, client_id, sender, recipient, segment, product, process_reference, validity, merchandise_value, vehicle_type, value_type, operation_type, operation_subtype, operation_detail, empty_container_port_id, insurance_rate, suspended_taxes_rate, insurance_in_total'
+        'id, code, status, group_id, group_left_at, client_id, sender, recipient, segment, product, process_reference, validity, merchandise_value, vehicle_type, value_type, operation_type, operation_subtype, operation_detail, empty_container_port_id, insurance_rate, suspended_taxes_rate, insurance_in_total'
       )
       .eq('id', id)
       .single(),
@@ -250,6 +255,15 @@ export default async function EditQuotationPage({ params }: { params: Promise<{ 
 
   const isReadOnly = quotation.status === 'CONCLUIDA'
 
+  // Cliente de um conjunto (issue #18): o quadro do conjunto fica no topo, e
+  // o formulário oferece aplicar as mesmas alterações nos outros clientes
+  // que ainda podem mudar.
+  const groupId = activeGroupId(quotation)
+  const groupMembers = groupId ? await loadGroupMembers(supabase, groupId) : []
+  const siblings: SiblingOption[] = groupMembers
+    .filter((m) => m.id !== quotation.id && m.status !== 'CONCLUIDA')
+    .map((m) => ({ id: m.id, code: m.code, clientName: m.clientName }))
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
@@ -266,6 +280,15 @@ export default async function EditQuotationPage({ params }: { params: Promise<{ 
           {!isReadOnly && <DeleteQuotationButton quotationId={quotation.id} />}
         </div>
       </div>
+
+      {groupMembers.length > 0 && (
+        <GroupPanel
+          currentId={quotation.id}
+          members={groupMembers}
+          forOperation={false}
+          linkTarget="editar"
+        />
+      )}
 
       {isReadOnly && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
@@ -286,6 +309,7 @@ export default async function EditQuotationPage({ params }: { params: Promise<{ 
         routeDestinations={(routeDestinationsRes.data ?? []) as NameOption[]}
         quotationId={quotation.id}
         initial={initial}
+        siblings={siblings}
       />
     </div>
   )
