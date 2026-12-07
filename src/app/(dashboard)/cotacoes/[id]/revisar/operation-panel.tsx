@@ -8,10 +8,15 @@ import { FormMessage } from '@/components/ui/form-message'
 import { requestRevision, closeQuotation, type CteAttachment } from '../operation-actions'
 import { CteAttachments } from './cte-attachments'
 import type { GroupMember } from '@/lib/quotation/load-group'
+import type { LegGroupKey } from '@/lib/quotation/leg-groups'
 import type { QuotationStatus } from '@/types'
 
-/** CT-es de um cliente do conjunto (issue #18). */
-export type GroupCtes = { member: GroupMember; ctes: CteAttachment[] }
+/** CT-es de um cliente do conjunto (issue #18), com os blocos da cotação dele. */
+export type GroupCtes = {
+  member: GroupMember
+  ctes: CteAttachment[]
+  cteGroups: LegGroupKey[] | null
+}
 
 /** CT-es da cotação — num conjunto, um bloco por cliente, todos na mesma tela. */
 function CteBlocks({
@@ -19,13 +24,13 @@ function CteBlocks({
   ctes,
   groupCtes,
   canEdit,
-  isDtaDi,
+  cteGroups,
 }: {
   quotationId: string
   ctes: CteAttachment[]
   groupCtes: GroupCtes[]
   canEdit: boolean
-  isDtaDi: boolean
+  cteGroups: LegGroupKey[] | null
 }) {
   if (groupCtes.length === 0) {
     return (
@@ -33,13 +38,13 @@ function CteBlocks({
         quotationId={quotationId}
         initial={ctes}
         canEdit={canEdit}
-        isDtaDi={isDtaDi}
+        groups={cteGroups}
       />
     )
   }
   return (
     <div className="flex flex-col gap-3">
-      {groupCtes.map(({ member, ctes: memberCtes }) => (
+      {groupCtes.map(({ member, ctes: memberCtes, cteGroups: memberGroups }) => (
         <div key={member.id} className="flex flex-col gap-1">
           <span className="text-sm font-medium text-slate-700">
             Cliente {member.group_letter} · {member.clientName ?? 'Cliente'}{' '}
@@ -49,7 +54,7 @@ function CteBlocks({
             quotationId={member.id}
             initial={memberCtes}
             canEdit={canEdit}
-            isDtaDi={isDtaDi}
+            groups={memberGroups}
           />
         </div>
       ))}
@@ -64,14 +69,14 @@ export function OperationPanel({
   status,
   cteUrl,
   ctes,
-  isDtaDi,
+  cteGroups,
   groupCtes,
 }: {
   quotationId: string
   status: QuotationStatus
   cteUrl: string | null
   ctes: CteAttachment[]
-  isDtaDi: boolean
+  cteGroups: LegGroupKey[] | null
   /** Conjunto de clientes: CT-es de cada um (vazio quando é um cliente só). */
   groupCtes: GroupCtes[]
 }) {
@@ -105,7 +110,7 @@ export function OperationPanel({
           ctes={ctes}
           groupCtes={groupCtes}
           canEdit={false}
-          isDtaDi={isDtaDi}
+          cteGroups={cteGroups}
         />
       </div>
     )
@@ -173,7 +178,7 @@ export function OperationPanel({
         ctes={ctes}
         groupCtes={groupCtes}
         canEdit
-        isDtaDi={isDtaDi}
+        cteGroups={cteGroups}
       />
 
       <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-4">

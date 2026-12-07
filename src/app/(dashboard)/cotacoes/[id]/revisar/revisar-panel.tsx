@@ -36,6 +36,7 @@ import {
   type VersionSummary,
 } from '../quotation-history'
 import type { ClientEmailOption } from '@/lib/quotation/client-emails'
+import type { LegGroupKey } from '@/lib/quotation/leg-groups'
 import type { QuotationStatus, UserRole } from '@/types'
 
 export type { QuotationEvent, VersionSummary }
@@ -53,7 +54,7 @@ export function RevisarPdfPanel({
   operationUsers,
   clientEmails,
   ctes,
-  isDtaDi,
+  cteGroups,
   initialAlertEnabled,
   initialAlertDays,
   noResponseAlertSent,
@@ -74,7 +75,7 @@ export function RevisarPdfPanel({
   /** CT-es anexados (migration 0032) — varios por cotacao. */
   ctes: CteAttachment[]
   /** Importacao DTA+DI: cada CT-e precisa dizer de qual etapa e. */
-  isDtaDi: boolean
+  cteGroups: LegGroupKey[] | null
   /** Contatos do cliente que podem receber a cotação (principal + adicionais). */
   clientEmails: ClientEmailOption[]
   /** Alerta de "sem retorno" (issue #16) — o que já foi configurado no último envio. */
@@ -303,7 +304,7 @@ export function RevisarPdfPanel({
                   quotationId={quotationId}
                   initial={ctes}
                   canEdit={false}
-                  isDtaDi={isDtaDi}
+                  groups={cteGroups}
                 />
               )}
             </>
@@ -473,7 +474,7 @@ export function RevisarPdfPanel({
           status={status}
           cteUrl={cteUrl}
           ctes={ctes}
-          isDtaDi={isDtaDi}
+          cteGroups={cteGroups}
           groupCtes={groupCtes}
         />
       )}

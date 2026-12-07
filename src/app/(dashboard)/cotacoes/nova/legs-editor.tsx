@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { LegMarginSelector } from './leg-margin-selector'
 import type { AdditionalOption, NameOption } from './types'
 import { emptyLeg, type LegGroup, type LegRow } from './leg-types'
+import { LEG_GROUP_LABEL, normalizeLegGroup, type LegGroupKey } from '@/lib/quotation/leg-groups'
 
 export { emptyLeg, type LegGroup, type LegRow }
 
@@ -180,15 +181,16 @@ export function LegsEditor({
   additionals,
   routeOrigins,
   routeDestinations,
-  showGroups,
+  groups,
   onChange,
 }: {
   legs: LegRow[]
   additionals: AdditionalOption[]
   routeOrigins: NameOption[]
   routeDestinations: NameOption[]
-  /** true quando a operação é Importação > DTA+DI — separa os trechos em blocos DTA/DI. */
-  showGroups?: boolean
+  /** Blocos em que os trechos se dividem (DTA/DI ou Coleta 1/Coleta 2) — ver
+   *  `legGroupsFor`. Sem blocos, os trechos ficam numa lista só. */
+  groups?: LegGroupKey[] | null
   onChange: (legs: LegRow[]) => void
 }) {
   function update(i: number, patch: Partial<LegRow>) {
@@ -201,27 +203,23 @@ export function LegsEditor({
     onChange([...legs, emptyLeg(legGroup)])
   }
 
-  if (showGroups) {
+  if (groups) {
     const indexed = legs.map((leg, index) => ({ leg, index }))
     return (
       <div className="flex flex-col gap-6">
         <RouteDatalists routeOrigins={routeOrigins} routeDestinations={routeDestinations} />
-        <LegGroupBlock
-          title="DTA"
-          legs={indexed.filter(({ leg }) => leg.legGroup !== 'DI')}
-          additionals={additionals}
-          onUpdate={update}
-          onRemove={remove}
-          onAdd={() => add('DTA')}
-        />
-        <LegGroupBlock
-          title="DI"
-          legs={indexed.filter(({ leg }) => leg.legGroup === 'DI')}
-          additionals={additionals}
-          onUpdate={update}
-          onRemove={remove}
-          onAdd={() => add('DI')}
-        />
+        {groups.map((group) => (
+          <LegGroupBlock
+            key={group}
+            title={LEG_GROUP_LABEL[group]}
+            // Trecho sem bloco (ou de outra operação) aparece no primeiro.
+            legs={indexed.filter(({ leg }) => normalizeLegGroup(leg.legGroup, groups) === group)}
+            additionals={additionals}
+            onUpdate={update}
+            onRemove={remove}
+            onAdd={() => add(group)}
+          />
+        ))}
       </div>
     )
   }

@@ -6,13 +6,14 @@ import { Select } from '@/components/ui/select'
 import { FormMessage } from '@/components/ui/form-message'
 import { addCte, deleteCte, type CteAttachment } from '../operation-actions'
 
-const GROUP_LABEL: Record<string, string> = { DTA: 'DTA', DI: 'DI' }
+import { LEG_GROUP_LABEL, type LegGroupKey } from '@/lib/quotation/leg-groups'
 
 /**
  * CT-es da cotação (migration 0032) — vários por cotação.
  *
  * Em cotação DTA+DI cada anexo é marcado como DTA ou DI, porque são etapas
- * diferentes da mesma operação. Nas demais, o anexo é único/geral.
+ * diferentes da mesma operação — e na exportação com duas coletas (issue #19),
+ * como Coleta 1 ou Coleta 2. Nas demais, o anexo é único/geral.
  *
  * `canEdit` separa os dois usos: a Operação anexa e remove; o Comercial só vê.
  */
@@ -20,15 +21,16 @@ export function CteAttachments({
   quotationId,
   initial,
   canEdit,
-  isDtaDi,
+  groups,
 }: {
   quotationId: string
   initial: CteAttachment[]
   canEdit: boolean
-  isDtaDi: boolean
+  /** Blocos da cotação (DTA/DI ou Coleta 1/2) — com eles, cada CT-e diz de qual é. */
+  groups: LegGroupKey[] | null
 }) {
   const [ctes, setCtes] = useState<CteAttachment[]>(initial)
-  const [group, setGroup] = useState<'' | 'DTA' | 'DI'>('')
+  const [group, setGroup] = useState<'' | LegGroupKey>('')
   const [error, setError] = useState<string>()
   const [pending, start] = useTransition()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -40,8 +42,10 @@ export function CteAttachments({
       setError('Selecione o arquivo do CT-e.')
       return
     }
-    if (isDtaDi && !group) {
-      setError('Informe se este CT-e é da DTA ou da DI.')
+    if (groups && !group) {
+      setError(
+        `Informe de qual etapa é este CT-e (${groups.map((g) => LEG_GROUP_LABEL[g]).join(' ou ')}).`
+      )
       return
     }
     const formData = new FormData()
@@ -88,7 +92,7 @@ export function CteAttachments({
             >
               {cte.leg_group && (
                 <span className="bg-brand-50 text-brand-700 rounded-full px-2 py-0.5 text-xs font-medium">
-                  {GROUP_LABEL[cte.leg_group]}
+                  {LEG_GROUP_LABEL[cte.leg_group]}
                 </span>
               )}
               <a
@@ -128,17 +132,20 @@ export function CteAttachments({
               className="text-sm text-slate-600"
             />
           </div>
-          {isDtaDi && (
+          {groups && (
             <div className="flex flex-col gap-1">
               <label className="text-xs text-slate-500">Etapa</label>
               <Select
                 value={group}
-                onChange={(e) => setGroup(e.target.value as '' | 'DTA' | 'DI')}
+                onChange={(e) => setGroup(e.target.value as '' | LegGroupKey)}
                 className="w-32"
               >
                 <option value="">Selecione</option>
-                <option value="DTA">DTA</option>
-                <option value="DI">DI</option>
+                {groups.map((g) => (
+                  <option key={g} value={g}>
+                    {LEG_GROUP_LABEL[g]}
+                  </option>
+                ))}
               </Select>
             </div>
           )}

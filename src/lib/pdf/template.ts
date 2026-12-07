@@ -1,5 +1,6 @@
 import { escapeHtml as esc } from './escape-html'
 import type { QuotationPdfData } from './get-quotation-data'
+import { LEG_GROUP_LABEL } from '@/lib/quotation/leg-groups'
 
 // Este módulo monta HTML por concatenação de strings (não usa JSX/react-dom): o Next.js
 // não permite `react-dom/server` em arquivos alcançáveis a partir de uma Server Action
@@ -83,8 +84,6 @@ function headerCerts(data: QuotationPdfData): string {
     .join('')
   return `<div class="header-certs">${chips}</div>`
 }
-
-const LEG_GROUP_LABEL: Record<'DTA' | 'DI', string> = { DTA: 'DTA', DI: 'DI' }
 
 function legCards(data: QuotationPdfData): string {
   return data.legs

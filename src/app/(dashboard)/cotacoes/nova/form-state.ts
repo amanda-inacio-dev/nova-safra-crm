@@ -1,4 +1,5 @@
 import { keyForSelection } from '@/lib/quotation/summary'
+import { hasTwoCollections, legGroupsFor, normalizeLegGroup } from '@/lib/quotation/leg-groups'
 import { toNumber } from './types'
 import type { QuotationInput } from '../actions'
 import type { QuotationInitial } from './quotation-form'
@@ -15,6 +16,14 @@ export function stateToInput(state: QuotationInitial): QuotationInput {
   const isDTA =
     state.operation.operationType === 'IMPORTACAO' &&
     (state.operation.subtype === 'DTA' || state.operation.subtype === 'DTA_DI')
+
+  // Bloco de cada trecho (DTA/DI ou Coleta 1/2) conforme a operação de agora —
+  // se a pessoa trocou de operação, um bloco que não vale mais é descartado.
+  const legGroups = legGroupsFor({
+    operationType: state.operation.operationType,
+    subtype: state.operation.subtype,
+    twoCollections: hasTwoCollections(state.legs),
+  })
 
   return {
     clientId: state.clientId,
@@ -38,7 +47,7 @@ export function stateToInput(state: QuotationInitial): QuotationInput {
       tollValue: toNumber(l.tollValue),
       tollIncluded: l.tollIncluded,
       icmsRate: toNumber(l.icmsRate),
-      legGroup: l.legGroup || null,
+      legGroup: normalizeLegGroup(l.legGroup, legGroups),
       additionals: l.additionals,
     })),
     // Adicional geral entra no total a menos que tenha sido desmarcado.

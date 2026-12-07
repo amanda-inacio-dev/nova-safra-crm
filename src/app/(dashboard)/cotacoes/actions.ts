@@ -24,6 +24,7 @@ import {
   type LegChargeInput,
 } from '@/lib/quotation/summary'
 import type { OperationType, Segment, VehicleType, ValueType } from '@/types'
+import type { LegGroupKey } from '@/lib/quotation/leg-groups'
 import type { UnitBasis } from './nova/types'
 
 type Supabase = Awaited<ReturnType<typeof createClient>>
@@ -54,7 +55,7 @@ export type QuotationLegInput = {
   /** Alíquota de ICMS deste trecho (%) — aplicada só sobre a soma dele mesmo. */
   icmsRate: number
   /** Só usado quando a operação é DTA+DI. */
-  legGroup: 'DTA' | 'DI' | null
+  legGroup: LegGroupKey | null
   /** Margens esquerda (Retirada/Entrega/Retirada e entrega) lançadas neste trecho. */
   additionals: QuotationAdditionalInput[]
 }

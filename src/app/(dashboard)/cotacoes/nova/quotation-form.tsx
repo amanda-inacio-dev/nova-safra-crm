@@ -31,6 +31,12 @@ import {
   CONTAINER_INSURANCE_NAME,
 } from '@/lib/quotation/estimate'
 import { summarizeQuotationGrandTotal, type LegChargeInput } from '@/lib/quotation/summary'
+import {
+  hasTwoCollections,
+  legGroupsFor,
+  normalizeLegGroup,
+  LEG_GROUP_LABEL,
+} from '@/lib/quotation/leg-groups'
 import type { Segment, VehicleType, ValueType } from '@/types'
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -142,7 +148,33 @@ export function QuotationForm({
   // Trechos / porto
   const [legs, setLegs] = useState<LegRow[]>(initial?.legs ?? [emptyLeg()])
   const [portId, setPortId] = useState(initial?.portId ?? '')
-  const showLegGroups = operation.operationType === 'IMPORTACAO' && operation.subtype === 'DTA_DI'
+  // Exportação com duas coletas (issue #19): não há campo à parte — a divisão
+  // mora nos próprios trechos (Coleta 1 / Coleta 2), então salva e reabre sozinha.
+  const twoCollections = hasTwoCollections(legs)
+  const legGroups = legGroupsFor({
+    operationType: operation.operationType,
+    subtype: operation.subtype,
+    twoCollections,
+  })
+
+  function setTwoCollections(on: boolean) {
+    if (on) {
+      // Os trechos que já existem viram a Coleta 1; a Coleta 2 começa com um trecho em branco.
+      setLegs((prev) => [
+        ...prev.map((l) => ({ ...l, legGroup: 'COLETA_1' as const })),
+        emptyLeg('COLETA_2'),
+      ])
+      return
+    }
+    // Desmarcar junta tudo numa lista só, sem perder nada — só some o que está em branco.
+    setLegs((prev) => {
+      const merged = prev.map((l) => ({ ...l, legGroup: '' as const }))
+      const filled = merged.filter(
+        (l) => l.origin.trim() || l.destination.trim() || l.freightValue || l.tollValue
+      )
+      return filled.length > 0 ? filled : [emptyLeg()]
+    })
+  }
 
   // Adicionais gerais (Estadia, Handling etc. — as margens esquerda ficam por trecho) / certificações
   //
@@ -431,12 +463,26 @@ export function QuotationForm({
           Frete, Pedágio, margens esquerda e ICMS são lançados em cada trecho — cada um aplica sua
           própria alíquota de ICMS sobre a soma dele mesmo.
         </p>
+        {operation.operationType === 'EXPORTACAO' && (
+          <label className="mb-4 flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={twoCollections}
+              onChange={(e) => setTwoCollections(e.target.checked)}
+              className="accent-brand-700 h-4 w-4"
+            />
+            Duas coletas
+            <span className="font-normal text-slate-500">
+              — separa os trechos em Coleta 1 e Coleta 2
+            </span>
+          </label>
+        )}
         <LegsEditor
           legs={legs}
           additionals={additionals}
           routeOrigins={routeOrigins}
           routeDestinations={routeDestinations}
-          showGroups={showLegGroups}
+          groups={legGroups}
           onChange={setLegs}
         />
       </Section>
@@ -554,35 +600,40 @@ export function QuotationForm({
 
       <Section title="Total Estimado">
         <div className="flex flex-col gap-4">
-          {grand.legSummaries.map((legSummary, i) => (
-            <div key={i} className="rounded-md border border-slate-200 p-3">
-              <p className="mb-2 text-sm font-semibold text-slate-800">
-                Trecho {i + 1}: {legs[i]?.origin || '—'} → {legs[i]?.destination || '—'}
-              </p>
-              <div className="flex flex-col gap-1 text-sm text-slate-600">
-                {legSummary.lines.map((l) => (
-                  <div key={l.key} className="flex justify-between">
-                    <span>{l.label}</span>
-                    <span>{brl(l.value)}</span>
+          {grand.legSummaries.map((legSummary, i) => {
+            const group = normalizeLegGroup(legs[i]?.legGroup, legGroups)
+            return (
+              <div key={i} className="rounded-md border border-slate-200 p-3">
+                <p className="mb-2 text-sm font-semibold text-slate-800">
+                  Trecho {i + 1}
+                  {group ? ` · ${LEG_GROUP_LABEL[group]}` : ''}: {legs[i]?.origin || '—'} →{' '}
+                  {legs[i]?.destination || '—'}
+                </p>
+                <div className="flex flex-col gap-1 text-sm text-slate-600">
+                  {legSummary.lines.map((l) => (
+                    <div key={l.key} className="flex justify-between">
+                      <span>{l.label}</span>
+                      <span>{brl(l.value)}</span>
+                    </div>
+                  ))}
+                  <div className="mt-1 flex justify-between border-t border-slate-200 pt-1">
+                    <span>Base do trecho</span>
+                    <span>{brl(legSummary.base)}</span>
                   </div>
-                ))}
-                <div className="mt-1 flex justify-between border-t border-slate-200 pt-1">
-                  <span>Base do trecho</span>
-                  <span>{brl(legSummary.base)}</span>
-                </div>
-                {legSummary.icmsRatePercent > 0 && (
-                  <div className="flex justify-between">
-                    <span>ICMS ({legSummary.icmsRatePercent.toLocaleString('pt-BR')}%)</span>
-                    <span>{brl(legSummary.icmsValue)}</span>
+                  {legSummary.icmsRatePercent > 0 && (
+                    <div className="flex justify-between">
+                      <span>ICMS ({legSummary.icmsRatePercent.toLocaleString('pt-BR')}%)</span>
+                      <span>{brl(legSummary.icmsValue)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between font-medium text-slate-900">
+                    <span>Total do trecho</span>
+                    <span>{brl(legSummary.total)}</span>
                   </div>
-                )}
-                <div className="flex justify-between font-medium text-slate-900">
-                  <span>Total do trecho</span>
-                  <span>{brl(legSummary.total)}</span>
                 </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
 
           <div>
             <p className="mb-2 text-sm text-slate-500">

@@ -32,8 +32,6 @@ export default async function QuotationCtesPage({ params }: { params: Promise<{ 
 
   const ctes = (ctesData ?? []) as CteAttachment[]
   const client = quotation.client as unknown as { name: string } | null
-  const isDtaDi =
-    quotation.operation_type === 'IMPORTACAO' && quotation.operation_subtype === 'DTA_DI'
 
   return (
     <div className="flex flex-col gap-6">
@@ -60,7 +58,8 @@ export default async function QuotationCtesPage({ params }: { params: Promise<{ 
           </a>
         </div>
       ) : (
-        <CteAttachments quotationId={id} initial={ctes} canEdit={false} isDtaDi={isDtaDi} />
+        // Só consulta: a etapa de cada anexo (DTA/DI, Coleta 1/2) aparece mesmo sem o seletor.
+        <CteAttachments quotationId={id} initial={ctes} canEdit={false} groups={null} />
       )}
 
       <div>

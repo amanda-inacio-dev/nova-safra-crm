@@ -9,6 +9,7 @@ import { sendNotificationEmail } from '@/lib/email/send-notification-email'
 import { uploadDocument } from '@/lib/storage/upload-document'
 import { loadGroupMembers } from '@/lib/quotation/load-group'
 import { activeGroupId, summarizeGroup, groupCloseError } from '@/lib/quotation/group'
+import { isLegGroupKey, type LegGroupKey } from '@/lib/quotation/leg-groups'
 
 const CTE_BUCKET = 'cte-documents'
 
@@ -194,7 +195,7 @@ export type CteAttachment = {
   id: string
   file_url: string
   file_name: string | null
-  leg_group: 'DTA' | 'DI' | null
+  leg_group: LegGroupKey | null
   created_at: string
 }
 
@@ -202,7 +203,8 @@ export type CteAttachment = {
  * Anexa mais um CT-e à cotação (migration 0032).
  *
  * Uma operação pode gerar vários CT-es; numa DTA+DI eles são de etapas
- * diferentes, por isso o anexo pode ser marcado como DTA ou DI.
+ * diferentes, por isso o anexo pode ser marcado como DTA ou DI — e numa
+ * exportação com duas coletas (issue #19), como Coleta 1 ou Coleta 2.
  */
 export async function addCte(
   quotationId: string,
@@ -214,7 +216,7 @@ export async function addCte(
   if (!(file instanceof File) || file.size === 0) return { error: 'Selecione o arquivo do CT-e.' }
 
   const rawGroup = String(formData.get('leg_group') ?? '').trim()
-  const legGroup = rawGroup === 'DTA' || rawGroup === 'DI' ? rawGroup : null
+  const legGroup = isLegGroupKey(rawGroup) ? rawGroup : null
 
   const { url, error: uploadError } = await uploadDocument(CTE_BUCKET, file, `${quotationId}/`)
   if (uploadError || !url) return { error: uploadError ?? 'Não foi possível enviar o CT-e.' }

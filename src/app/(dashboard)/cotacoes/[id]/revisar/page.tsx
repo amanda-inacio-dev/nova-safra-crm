@@ -7,6 +7,7 @@ import { clientEmailOptions, type ClientEmailOption } from '@/lib/quotation/clie
 import { getEmailTemplate } from '@/lib/email-templates/get-template'
 import { loadGroupMembers } from '@/lib/quotation/load-group'
 import { activeGroupId } from '@/lib/quotation/group'
+import { loadCteGroups } from '@/lib/quotation/load-cte-groups'
 import type { GroupCtes } from './operation-panel'
 import type { QuotationStatus } from '@/types'
 
@@ -64,12 +65,19 @@ export default async function RevisarQuotationPage({
     .eq('quotation_id', id)
     .order('created_at')
   const ctes = (ctesData ?? []) as CteAttachment[]
-  const isDtaDi = data.operation_type === 'IMPORTACAO' && data.operation_subtype === 'DTA_DI'
 
   // Conjunto de clientes (issue #18). A Operação anexa o CT-e de cada cliente
   // nesta mesma tela, então ela recebe os anexos de todos os membros.
   const groupId = activeGroupId(data)
   const groupMembers = groupId ? await loadGroupMembers(supabase, groupId) : []
+
+  // Etapa de cada CT-e: DTA/DI ou Coleta 1/2 (issue #19), conforme os trechos.
+  const cteGroupsById = await loadCteGroups(supabase, [data.id, ...groupMembers.map((m) => m.id)], {
+    operationType: data.operation_type,
+    subtype: data.operation_subtype,
+  })
+  const cteGroups = cteGroupsById[data.id] ?? null
+
   let groupCtes: GroupCtes[] = []
   if (profile.role === 'OPERATION' && groupMembers.length > 0) {
     const { data: allCtes } = await supabase
@@ -84,6 +92,7 @@ export default async function RevisarQuotationPage({
     groupCtes = groupMembers.map((member) => ({
       member,
       ctes: rows.filter((c) => c.quotation_id === member.id),
+      cteGroups: cteGroupsById[member.id] ?? null,
     }))
   }
 
@@ -133,7 +142,7 @@ export default async function RevisarQuotationPage({
         operationUsers={operationUsers}
         clientEmails={clientEmails}
         ctes={ctes}
-        isDtaDi={isDtaDi}
+        cteGroups={cteGroups}
         initialAlertEnabled={data.client_response_alert_enabled ?? false}
         initialAlertDays={data.client_response_alert_days ?? null}
         noResponseAlertSent={Boolean(data.client_response_alert_sent_at)}

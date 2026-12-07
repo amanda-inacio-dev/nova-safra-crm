@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { OPERATION_LABELS } from '@/lib/quotation/operation'
+import type { LegGroupKey } from '@/lib/quotation/leg-groups'
 import {
   SEGMENT_LABEL,
   VEHICLE_LABEL,
@@ -30,7 +31,7 @@ function operationDetailLabel(subtype: string | null, detail: string | null): st
 export type QuotationPdfLegSummary = {
   origin: string
   destination: string
-  legGroup: 'DTA' | 'DI' | null
+  legGroup: LegGroupKey | null
   /** Linhas que compõem a base deste trecho (Frete, Pedágio, margens marcadas, Seguro). */
   lines: TotalLine[]
   base: number
@@ -120,7 +121,7 @@ type LegRow = {
   value: number
   toll_value: number
   icms_rate: number | null
-  leg_group: 'DTA' | 'DI' | null
+  leg_group: LegGroupKey | null
   freight_in_total: boolean
   toll_in_total: boolean
 }

@@ -1,6 +1,7 @@
 import type { QuotationAdditionalInput } from '../actions'
+import type { LegGroupKey } from '@/lib/quotation/leg-groups'
 
-export type LegGroup = 'DTA' | 'DI' | ''
+export type LegGroup = LegGroupKey | ''
 
 export type LegRow = {
   origin: string
